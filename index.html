@@ -1,0 +1,382 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>LCD（低炭水化物ダイエット）スコア インタラクティブ・ダッシュボード</title>
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Chart.js -->
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    
+    <script>
+        tailwind.config = {
+            theme: {
+                extend: {
+                    colors: {
+                        warm: {
+                            50: '#fafaf9',
+                            100: '#f5f5f4',
+                            800: '#292524',
+                            900: '#1c1917',
+                        },
+                        brand: {
+                            carbs: '#fbbf24', // Amber
+                            aprotein: '#f43f5e', // Rose
+                            pprotein: '#10b981', // Emerald
+                            afat: '#f97316', // Orange
+                            pfat: '#14b8a6', // Teal
+                        }
+                    }
+                }
+            }
+        }
+    </script>
+
+    <style>
+        /* * Chart Container Styling (Mandatory)
+         * Ensures charts are responsive, have max dimensions, and do not overflow.
+         */
+        .chart-container {
+            position: relative;
+            width: 100%;
+            max-width: 800px; /* Limits maximum width on large screens */
+            margin-left: auto;
+            margin-right: auto;
+            height: 300px;    /* Base height */
+            max-height: 450px;
+        }
+        @media (min-width: 768px) {
+            .chart-container {
+                height: 400px; /* Taller on desktop */
+            }
+        }
+        
+        /* Custom scrollbar for a cleaner look */
+        ::-webkit-scrollbar {
+            width: 8px;
+        }
+        ::-webkit-scrollbar-track {
+            background: #f5f5f4; 
+        }
+        ::-webkit-scrollbar-thumb {
+            background: #d6d3d1; 
+            border-radius: 4px;
+        }
+        ::-webkit-scrollbar-thumb:hover {
+            background: #a8a29e; 
+        }
+
+        .tab-btn.active {
+            background-color: #292524;
+            color: white;
+            font-weight: 600;
+        }
+    </style>
+</head>
+<body class="bg-warm-50 text-warm-900 font-sans antialiased">
+
+    <!-- Chosen Palette: Warm Neutrals (Stone) with semantic accent colors for macros (Amber, Rose, Emerald, Orange, Teal) -->
+    <!-- Application Structure Plan: 
+         1. Header: Title and overall study context.
+         2. Global Controls: Tabbed navigation to switch between 'Overall', 'Animal-based', and 'Plant-based' LCD score datasets. This is the primary interactive pivot.
+         3. Key Demographics (Cards): At-a-glance view of population basics (Age, BMI) to establish the baseline of the selected cohort.
+         4. Macronutrient Distribution (Stacked Bar): The core of the LCD concept. Shows how % energy from carbs, proteins, and fats shift across Q1, Q3, and Q5.
+         5. Specific Food Intakes (Bar Chart): Shows practical dietary changes (Vegetables, Fruits, Processed Meat) correlating with the scores.
+         6. Lifestyle Factors (Grouped Bar): Visualizes correlations between diet score and habits like smoking and alcohol.
+         Rationale: This structure prioritizes the fundamental definition of LCD (macronutrients) first, then drills down into practical foods and lifestyle correlations, all dynamically updated based on the user's selected LCD type. -->
+    <!-- Visualization & Content Choices: 
+         - Demographics -> Goal: Inform baseline -> Viz: Simple KPI text cards -> Interaction: Updates on tab switch -> Justification: Quick context without overwhelming with charts -> Library: Vanilla JS/HTML.
+         - Macronutrients -> Goal: Compare composition -> Viz: Stacked Bar Chart -> Interaction: Hover tooltips, updates on tab switch -> Justification: Best for showing parts-of-a-whole (% energy) changing over quintiles -> Library: Chart.js (Canvas).
+         - Food Intakes -> Goal: Compare absolute values -> Viz: Grouped Bar Chart -> Interaction: Hover tooltips, updates on tab switch -> Justification: Allows easy comparison of different units (g/d) across quintiles -> Library: Chart.js (Canvas).
+         - Lifestyle -> Goal: Observe correlations -> Viz: Grouped Bar Chart -> Interaction: Hover tooltips, updates on tab switch -> Justification: Clear side-by-side comparison of percentages -> Library: Chart.js (Canvas).
+         - CONFIRMATION: NO SVG graphics used. NO Mermaid JS used. HTML/CSS used for icons/layout. -->
+
+    <div class="max-w-6xl mx-auto px-4 py-8">
+        
+        <!-- Header -->
+        <header class="mb-10 text-center">
+            <h1 class="text-3xl md:text-4xl font-bold mb-4 text-warm-800">LCDスコアと食事・生活習慣の関連性</h1>
+            <p class="text-lg text-gray-600 max-w-3xl mx-auto">
+                低炭水化物ダイエット（LCD）スコアの五分位（Q1: 最も低い群、Q3: 中間群、Q5: 最も高い群）に基づく対象者の特性を探索します。タブを切り替えて、LCDの種類（全体、動物性、植物性）による傾向の違いを確認してください。
+            </p>
+        </header>
+
+        <!-- Global Controls -->
+        <div class="flex justify-center mb-8">
+            <div class="inline-flex bg-warm-100 p-1 rounded-lg shadow-sm">
+                <button onclick="updateDashboard('overall')" id="btn-overall" class="tab-btn active px-6 py-2 rounded-md transition-colors duration-200">全体 LCD</button>
+                <button onclick="updateDashboard('animal')" id="btn-animal" class="tab-btn px-6 py-2 rounded-md transition-colors duration-200">動物性 LCD</button>
+                <button onclick="updateDashboard('plant')" id="btn-plant" class="tab-btn px-6 py-2 rounded-md transition-colors duration-200">植物性 LCD</button>
+            </div>
+        </div>
+
+        <!-- Section: Demographics Overview -->
+        <section class="mb-12">
+            <div class="bg-white rounded-xl shadow-sm border border-warm-100 p-6">
+                <h2 class="text-xl font-bold mb-4 border-b pb-2">対象者の基本特性 (Q5群の平均値)</h2>
+                <p class="text-sm text-gray-500 mb-6">選択したLCDスコアにおいて、最もスコアが高い群（Q5）の平均的なプロファイルです。</p>
+                <div class="grid grid-cols-2 md:grid-cols-4 gap-4 text-center">
+                    <div class="p-4 bg-warm-50 rounded-lg">
+                        <div class="text-sm text-gray-500 mb-1">被験者数</div>
+                        <div class="text-2xl font-bold text-warm-800" id="val-subjects">--</div>
+                    </div>
+                    <div class="p-4 bg-warm-50 rounded-lg">
+                        <div class="text-sm text-gray-500 mb-1">平均年齢</div>
+                        <div class="text-2xl font-bold text-warm-800" id="val-age">-- <span class="text-sm font-normal text-gray-500">歳</span></div>
+                    </div>
+                    <div class="p-4 bg-warm-50 rounded-lg">
+                        <div class="text-sm text-gray-500 mb-1">BMI</div>
+                        <div class="text-2xl font-bold text-warm-800" id="val-bmi">-- <span class="text-sm font-normal text-gray-500">kg/m²</span></div>
+                    </div>
+                    <div class="p-4 bg-warm-50 rounded-lg">
+                        <div class="text-sm text-gray-500 mb-1">総エネルギー</div>
+                        <div class="text-2xl font-bold text-warm-800" id="val-energy">-- <span class="text-sm font-normal text-gray-500">kcal/d</span></div>
+                    </div>
+                </div>
+            </div>
+        </section>
+
+        <!-- Main Charts Grid -->
+        <div class="grid grid-cols-1 lg:grid-cols-2 gap-8">
+            
+            <!-- Section: Macronutrients -->
+            <section class="bg-white rounded-xl shadow-sm border border-warm-100 p-6 flex flex-col">
+                <h2 class="text-xl font-bold mb-2">三大栄養素の構成比 (% energy)</h2>
+                <p class="text-sm text-gray-500 mb-4">LCDスコアが上がるにつれて、炭水化物の割合が減少し、タンパク質と脂質（動物性・植物性）の割合がどのように変化するかを示します。</p>
+                <div class="flex-grow flex items-center justify-center">
+                    <div class="chart-container">
+                        <canvas id="macroChart"></canvas>
+                    </div>
+                </div>
+                <div class="mt-4 text-xs text-gray-500 text-center">
+                    ※ 動物性・植物性LCDタブを切り替えると、代替される栄養素源の違いが明確になります。
+                </div>
+            </section>
+
+            <!-- Section: Specific Foods -->
+            <section class="bg-white rounded-xl shadow-sm border border-warm-100 p-6 flex flex-col">
+                <h2 class="text-xl font-bold mb-2">特定食品の摂取量 (g/d)</h2>
+                <p class="text-sm text-gray-500 mb-4">スコアの変化に伴う、野菜、果物、加工肉の1日あたりの平均摂取量の推移です。</p>
+                <div class="flex-grow flex items-center justify-center">
+                    <div class="chart-container">
+                        <canvas id="foodChart"></canvas>
+                    </div>
+                </div>
+                <div class="mt-4 text-xs text-gray-500 text-center">
+                    ※ 植物性LCDスコアが高い群では野菜の摂取量が多く、動物性LCDスコアが高い群では加工肉が多い傾向が見られます。
+                </div>
+            </section>
+
+            <!-- Section: Lifestyle -->
+            <section class="bg-white rounded-xl shadow-sm border border-warm-100 p-6 flex flex-col lg:col-span-2">
+                <h2 class="text-xl font-bold mb-2">ライフスタイルと嗜好品 (%)</h2>
+                <p class="text-sm text-gray-500 mb-4">各群における、喫煙者、飲酒習慣、緑茶摂取の割合（％）を比較します。</p>
+                <div class="flex-grow flex items-center justify-center">
+                    <div class="chart-container" style="max-width: 1000px;"> <!-- Slightly wider for 3 groups of bars -->
+                        <canvas id="lifestyleChart"></canvas>
+                    </div>
+                </div>
+            </section>
+
+        </div>
+    </div>
+
+    <!-- Application Logic -->
+    <script>
+        // 1. Data Store
+        const reportData = {
+            overall: {
+                title: "全体 LCD",
+                q5_stats: { subjects: "17,495", age: "57.6", bmi: "23.6", energy: "2292" },
+                labels: ['Q1 (低スコア)', 'Q3 (中間)', 'Q5 (高スコア)'],
+                macros: {
+                    carbs: [66.0, 54.5, 44.1],
+                    animProt: [4.6, 7.5, 11.3],
+                    plantProt: [7.2, 6.7, 6.1],
+                    animFat: [8.0, 13.6, 21.3],
+                    plantFat: [8.9, 11.3, 13.0]
+                },
+                foods: {
+                    veg: [192.7, 223.9, 230.6],
+                    fruit: [256.9, 216.0, 176.1],
+                    procMeat: [27.2, 46.9, 75.3]
+                },
+                lifestyle: {
+                    smoke: [23.3, 24.9, 21.0],
+                    alcohol: [32.4, 41.4, 35.6],
+                    greenTea: [51.0, 59.0, 60.0]
+                }
+            },
+            animal: {
+                title: "動物性 LCD",
+                q5_stats: { subjects: "19,125", age: "57.3", bmi: "23.6", energy: "2280" },
+                labels: ['Q1 (低スコア)', 'Q3 (中間)', 'Q5 (高スコア)'],
+                macros: {
+                    carbs: [65.6, 54.3, 43.9],
+                    animProt: [4.5, 7.5, 11.3],
+                    plantProt: [7.7, 6.7, 5.6],
+                    animFat: [7.6, 13.5, 22.1],
+                    plantFat: [10.1, 11.3, 11.8]
+                },
+                foods: {
+                    veg: [220.3, 221.8, 207.8],
+                    fruit: [262.1, 214.4, 167.0],
+                    procMeat: [25.3, 46.1, 79.2]
+                },
+                lifestyle: {
+                    smoke: [22.9, 24.8, 22.7],
+                    alcohol: [30.5, 41.5, 39.0],
+                    greenTea: [54.3, 58.6, 56.6]
+                }
+            },
+            plant: {
+                title: "植物性 LCD",
+                q5_stats: { subjects: "18,000", age: "57.6", bmi: "23.6", energy: "2135" },
+                labels: ['Q1 (低スコア)', 'Q3 (中間)', 'Q5 (高スコア)'],
+                macros: {
+                    carbs: [59.8, 54.2, 50.2],
+                    animProt: [6.6, 7.9, 8.2],
+                    plantProt: [6.0, 6.6, 7.8],
+                    animFat: [12.2, 14.6, 14.6],
+                    plantFat: [7.3, 11.0, 15.3]
+                },
+                foods: {
+                    veg: [145.7, 215.8, 296.7],
+                    fruit: [216.4, 215.2, 211.2],
+                    procMeat: [38.6, 52.5, 51.7]
+                },
+                lifestyle: {
+                    smoke: [27.3, 24.0, 21.5],
+                    alcohol: [40.8, 39.0, 36.5],
+                    greenTea: [46.0, 58.9, 64.6]
+                }
+            }
+        };
+
+        // 2. Chart Instances
+        let macroChartObj, foodChartObj, lifestyleChartObj;
+
+        // 3. Common Chart Options
+        const commonOptions = {
+            responsive: true,
+            maintainAspectRatio: false, // CRITICAL: Allows CSS to dictate height
+            plugins: {
+                legend: { position: 'bottom', labels: { usePointStyle: true, padding: 20 } },
+                tooltip: {
+                    mode: 'index',
+                    intersect: false,
+                    backgroundColor: 'rgba(28, 25, 23, 0.9)',
+                    titleFont: { size: 14 },
+                    bodyFont: { size: 13 },
+                    padding: 10,
+                    cornerRadius: 8,
+                }
+            }
+        };
+
+        // 4. Initialization Function
+        function initCharts() {
+            // Macro Chart (Stacked Bar)
+            const ctxMacro = document.getElementById('macroChart').getContext('2d');
+            macroChartObj = new Chart(ctxMacro, {
+                type: 'bar',
+                data: { labels: [], datasets: [] },
+                options: {
+                    ...commonOptions,
+                    scales: {
+                        x: { stacked: true, grid: { display: false } },
+                        y: { stacked: true, max: 100, title: { display: true, text: '% Energy' } }
+                    }
+                }
+            });
+
+            // Food Chart (Grouped Bar)
+            const ctxFood = document.getElementById('foodChart').getContext('2d');
+            foodChartObj = new Chart(ctxFood, {
+                type: 'bar',
+                data: { labels: [], datasets: [] },
+                options: {
+                    ...commonOptions,
+                    scales: {
+                        x: { grid: { display: false } },
+                        y: { title: { display: true, text: 'g/day' } }
+                    }
+                }
+            });
+
+            // Lifestyle Chart (Grouped Bar)
+            const ctxLife = document.getElementById('lifestyleChart').getContext('2d');
+            lifestyleChartObj = new Chart(ctxLife, {
+                type: 'bar',
+                data: { labels: [], datasets: [] },
+                options: {
+                    ...commonOptions,
+                    scales: {
+                        x: { grid: { display: false } },
+                        y: { title: { display: true, text: '%' }, max: 80 }
+                    }
+                }
+            });
+
+            // Load initial data
+            updateDashboard('overall');
+        }
+
+        // 5. Update Logic
+        function updateDashboard(lcdType) {
+            const data = reportData[lcdType];
+
+            // Update UI Tabs
+            document.querySelectorAll('.tab-btn').forEach(btn => btn.classList.remove('active', 'bg-warm-800', 'text-white'));
+            const activeBtn = document.getElementById(`btn-${lcdType}`);
+            activeBtn.classList.add('active');
+
+            // Update KPI Cards
+            document.getElementById('val-subjects').innerText = data.q5_stats.subjects;
+            document.getElementById('val-age').innerHTML = `${data.q5_stats.age} <span class="text-sm font-normal text-gray-500">歳</span>`;
+            document.getElementById('val-bmi').innerHTML = `${data.q5_stats.bmi} <span class="text-sm font-normal text-gray-500">kg/m²</span>`;
+            document.getElementById('val-energy').innerHTML = `${data.q5_stats.energy} <span class="text-sm font-normal text-gray-500">kcal/d</span>`;
+
+            // Update Macro Chart
+            macroChartObj.data = {
+                labels: data.labels,
+                datasets: [
+                    { label: '炭水化物', data: data.macros.carbs, backgroundColor: '#fbbf24' }, // Amber
+                    { label: '動物性タンパク質', data: data.macros.animProt, backgroundColor: '#f43f5e' }, // Rose
+                    { label: '植物性タンパク質', data: data.macros.plantProt, backgroundColor: '#10b981' }, // Emerald
+                    { label: '動物性脂質', data: data.macros.animFat, backgroundColor: '#f97316' }, // Orange
+                    { label: '植物性脂質', data: data.macros.plantFat, backgroundColor: '#14b8a6' }  // Teal
+                ]
+            };
+            macroChartObj.update();
+
+            // Update Food Chart
+            foodChartObj.data = {
+                labels: data.labels,
+                datasets: [
+                    { label: '野菜', data: data.foods.veg, backgroundColor: '#10b981', borderRadius: 4 },
+                    { label: '果物', data: data.foods.fruit, backgroundColor: '#fbbf24', borderRadius: 4 },
+                    { label: '加工肉', data: data.foods.procMeat, backgroundColor: '#f43f5e', borderRadius: 4 }
+                ]
+            };
+            foodChartObj.update();
+
+            // Update Lifestyle Chart
+            lifestyleChartObj.data = {
+                labels: data.labels,
+                datasets: [
+                    { label: '現在の喫煙者', data: data.lifestyle.smoke, backgroundColor: '#78716c', borderRadius: 4 }, // Stone
+                    { label: 'アルコール摂取', data: data.lifestyle.alcohol, backgroundColor: '#a8a29e', borderRadius: 4 },
+                    { label: '緑茶摂取 (1杯+/日)', data: data.lifestyle.greenTea, backgroundColor: '#14b8a6', borderRadius: 4 }
+                ]
+            };
+            lifestyleChartObj.update();
+        }
+
+        // Initialize on load
+        window.addEventListener('DOMContentLoaded', initCharts);
+
+    </script>
+</body>
+</html>
